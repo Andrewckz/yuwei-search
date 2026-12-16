@@ -62,3 +62,11 @@ python3 -m http.server 8787 --bind 127.0.0.1
 - 584 条记录，字段：分类 / 船名 / 月份 / 日期 / 舱型 / 余量 / 状态
 - 访客用法：「筛选」→ 添加条件（如 舱型 包含 share cabin）→ 只显示匹配行；
   工具栏放大镜「查找」只做高亮跳转，不过滤行。
+
+## 腾讯 EdgeOne Makers 版（国内访问用这个）
+
+- 公开链接（免登录，只读）：https://electric-emerald-zgvsbe1q.edgeone.dev/
+- 部署方式：pages.edgeone.ai → Drop → 上传 `yuwei-search-site.zip`（含 index.html / xlsx.full.min.js / source.xlsx / data.js）
+- 更新：登录 pages.edgeone.ai，在项目列表点「更新」重新上传新的 zip；
+  或在控制台把项目和 GitHub 仓库 `Andrewckz/yuwei-search` 关联，push 后自动部署
+- 需要自定义域名时在项目「域名」里绑定（走国内加速通常要域名已备案）
