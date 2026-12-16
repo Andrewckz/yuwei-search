@@ -155,6 +155,7 @@
 </div>
 
 <script src="xlsx.full.min.js"></script>
+<script src="data.js"></script>
 <script>
 (async function () {
   var D = { title: '9-10月邮轮余位表', updated: '9.8', records: [] };
@@ -402,8 +403,13 @@
   try {
     D.records = await parseWorkbook();
   } catch (e) {
-    metaEl.textContent = '数据加载失败：' + e.message;
-    return;
+    // 某些镜像（如 jsDelivr）不允许读取 .xlsx，此时退回 data.js
+    if (window.YUWEI_DATA && window.YUWEI_DATA.records && window.YUWEI_DATA.records.length) {
+      D = window.YUWEI_DATA;
+    } else {
+      metaEl.textContent = '数据加载失败：' + e.message;
+      return;
+    }
   }
   R = D.records.map(function (r) {
     var hay = norm([r.cat, CAT_ZH[r.cat] || '', CAT_LABEL[r.cat] || '', r.vessel, r.month, r.date, r.cabin, r.avail, r.state].join(' '));
