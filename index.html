@@ -154,10 +154,10 @@
   <footer id="foot"></footer>
 </div>
 
-<script src="data.js"></script>
+<script src="xlsx.full.min.js"></script>
 <script>
-(function () {
-  var D = window.YUWEI_DATA || { records: [] };
+(async function () {
+  var D = { title: '9-10月邮轮余位表', updated: '9.8', records: [] };
   var CAT_LABEL = { superior: 'Superior', deluxe: 'Deluxe', luxury: 'Luxury' };
   var CAT_ZH = { superior: '高级', deluxe: '豪华', luxury: '奢华' };
   var qEl = document.getElementById('q');
@@ -189,10 +189,78 @@
     return out + esc(s.slice(last));
   }
 
-  var R = D.records.map(function (r) {
-    var hay = norm([r.cat, CAT_ZH[r.cat] || '', CAT_LABEL[r.cat] || '', r.vessel, r.month, r.date, r.cabin, r.avail, r.state].join(' '));
-    return Object.assign({ _h: hay }, r);
-  });
+  var R = [];
+
+  // 直接从 source.xlsx 解析出记录（页面自动跟随仓库里的 xlsx 更新）
+  function clean(v) {
+    if (v === null || v === undefined) return '';
+    return String(v).replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim();
+  }
+  function normDate(s) {
+    s = clean(s);
+    var m = /^(\d{1,2})\.(\d{1,2})[Oo]$/.exec(s);
+    return m ? m[1] + '.' + m[2].replace(/[Oo]/g, '0') : s;
+  }
+  async function parseWorkbook() {
+    var res = await fetch('source.xlsx?t=' + Date.now(), { cache: 'no-store' });
+    if (!res.ok) throw new Error('source.xlsx HTTP ' + res.status);
+    var buf = await res.arrayBuffer();
+    var wb = XLSX.read(buf, { type: 'array' });
+    var ws = wb.Sheets[wb.SheetNames[0]];
+    var grid = XLSX.utils.sheet_to_json(ws, { header: 1, defval: null, raw: true });
+    var merges = ws['!merges'] || [];
+    function cellAt(r, c) { return grid[r] ? grid[r][c] : null; }
+    merges.forEach(function (m) {
+      var v = cellAt(m.s.r, m.s.c);
+      for (var r = m.s.r; r <= m.e.r; r++) {
+        if (!grid[r]) grid[r] = [];
+        for (var c = m.s.c; c <= m.e.c; c++) grid[r][c] = v;
+      }
+    });
+    var sectionRows = {}, categories = {};
+    merges.forEach(function (m) {
+      if (m.s.c === 0 && m.e.c >= 8) {
+        var name = clean(cellAt(m.s.r, 0));
+        if (name) {
+          sectionRows[m.s.r] = name;
+          categories[m.s.r] = name.split(/\s+/)[0].toLowerCase();
+        }
+      }
+    });
+    var records = [], seen = {}, section = '', lastDate = {};
+    for (var i = 0; i < grid.length; i++) {
+      if (sectionRows[i] !== undefined) { section = categories[i]; continue; }
+      var row = grid[i] || [];
+      var sepDate = clean(row[1]), sepCabin = clean(row[2]), sepAvail = clean(row[4]);
+      var octDate = clean(row[5]), octCabin = clean(row[6]), octAvail = clean(row[9]);
+      if (sepDate === '9月' || octDate === '10月') continue;
+      var vessel = clean(row[0]);
+      if (!vessel) continue;
+      if (vessel === '无船期' || vessel === '9月' || vessel === '10月') continue;
+      if (/^(superior|deluxe|luxury)/i.test(vessel) && vessel.indexOf('余位') >= 0) continue;
+      var pairs = [['9月', sepDate, sepCabin, sepAvail], ['10月', octDate, octCabin, octAvail]];
+      for (var p = 0; p < pairs.length; p++) {
+        var month = pairs[p][0], date = normDate(pairs[p][1]), cabin = clean(pairs[p][2]), avail = clean(pairs[p][3]);
+        if (!date && !cabin && !avail) continue;
+        var lk = section + '|' + vessel + '|' + month;
+        if (!date && (cabin || avail) && lastDate[lk]) date = lastDate[lk];
+        if (date && date !== '全满' && date !== '无船期') lastDate[lk] = date;
+        var state;
+        if (date === '全满' || (!date && cabin === '全满') || (!date && avail === '全满')) {
+          state = '全满'; date = ''; cabin = ''; avail = '';
+        } else if (date === '无船期' || cabin === '无船期' || avail === '无船期') {
+          state = '无船期'; date = ''; cabin = ''; avail = '';
+        } else {
+          state = '余位';
+        }
+        var key = [section, vessel, month, date, cabin, avail, state].join('\u0001');
+        if (seen[key]) continue;
+        seen[key] = 1;
+        records.push({ cat: section, vessel: vessel, month: month, date: date, cabin: cabin, avail: avail, state: state });
+      }
+    }
+    return records;
+  }
 
   var state = { q: '', month: 'all', cat: 'all' };
 
@@ -329,11 +397,22 @@
 
   // 初始化
   readUrl();
+  buildChips();
+  metaEl.textContent = '加载数据中…';
+  try {
+    D.records = await parseWorkbook();
+  } catch (e) {
+    metaEl.textContent = '数据加载失败：' + e.message;
+    return;
+  }
+  R = D.records.map(function (r) {
+    var hay = norm([r.cat, CAT_ZH[r.cat] || '', CAT_LABEL[r.cat] || '', r.vessel, r.month, r.date, r.cabin, r.avail, r.state].join(' '));
+    return Object.assign({ _h: hay }, r);
+  });
   document.getElementById('title').textContent = D.title || '9-10月邮轮余位表';
   document.getElementById('sub').textContent = '数据更新 ' + (D.updated || '') + ' · 共 ' + R.length + ' 条余位记录';
   document.getElementById('foot').innerHTML = '共 ' + R.length + ' 条余位记录 · 数据更新 ' + esc(D.updated || '') +
     '<br>余位实时变化，预订前请再次确认';
-  buildChips();
   render();
 })();
 </script>
